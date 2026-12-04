@@ -86,9 +86,13 @@ for (const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
         assert.equal(await page.locator('[data-contact-chat]').count(),mode==='default-off'?0:1);
         assert.equal(network.sdkStubRequests,0,'nothing loads before a deliberate click');
         const email=page.locator('.site-footer a[href^="mailto:"]');
-        if (mode==='default-off') assert.equal(await email.count(),0);
+        if (mode==='default-off') {
+          assert.equal(await email.getAttribute('href'),'mailto:support@getyihu.com');
+          assert.equal((await email.innerText()).trim(),'support@getyihu.com');
+        }
         else {
           assert.equal(await email.getAttribute('href'),'mailto:support@example.test');
+          assert.equal((await email.innerText()).trim(),'support@example.test');
           const button=page.locator('[data-contact-chat] button');
           assert.equal(await button.innerText(),path==='/en/'?'Chat':'在线客服');
           assert.equal(await button.evaluate(b=>b.getBoundingClientRect().height),46);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
@@ -16,9 +16,9 @@ function module(context = {}) {
 }
 const config = value => JSON.parse(JSON.stringify(module().contactConfig(value)));
 
-test('contact is off unless each channel is explicitly enabled with complete public configuration', () => {
-  for (const env of [{}, { ...base, PUBLIC_CHATWOOT_ENABLED: undefined }, { ...base, PUBLIC_CHATWOOT_ENABLED: true }, { ...base, PUBLIC_CHATWOOT_ENABLED: 'false' }, { ...base, PUBLIC_CHATWOOT_WEBSITE_TOKEN: undefined }, { ...base, PUBLIC_CHATWOOT_BASE_URL: undefined }]) assert.deepEqual(config(env), { chat: null, email: null });
-  assert.deepEqual(config(base), { chat: { baseUrl: base.PUBLIC_CHATWOOT_BASE_URL, websiteToken: base.PUBLIC_CHATWOOT_WEBSITE_TOKEN }, email: null });
+test('chat stays off unless explicitly enabled while support email defaults to support@getyihu.com', () => {
+  for (const env of [{}, { ...base, PUBLIC_CHATWOOT_ENABLED: undefined }, { ...base, PUBLIC_CHATWOOT_ENABLED: true }, { ...base, PUBLIC_CHATWOOT_ENABLED: 'false' }, { ...base, PUBLIC_CHATWOOT_WEBSITE_TOKEN: undefined }, { ...base, PUBLIC_CHATWOOT_BASE_URL: undefined }]) assert.deepEqual(config(env), { chat: null, email: 'support@getyihu.com' });
+  assert.deepEqual(config(base), { chat: { baseUrl: base.PUBLIC_CHATWOOT_BASE_URL, websiteToken: base.PUBLIC_CHATWOOT_WEBSITE_TOKEN }, email: 'support@getyihu.com' });
 });
 for (const url of ['http://chatwoot.kynora.world', 'https://chatwoot.kynora.world.evil.example', 'https://other.example', 'https://name:password@chatwoot.kynora.world', 'https://chatwoot.kynora.world/path', 'https://chatwoot.kynora.world/?context=example', 'https://chatwoot.kynora.world/#fragment', 'https://chatwoot.kynora.world:8443', 'javascript:void(0)']) {
   test('executable script origin rejects ' + url, () => assert.equal(config({ ...base, PUBLIC_CHATWOOT_BASE_URL: url }).chat, null));
@@ -26,11 +26,16 @@ for (const url of ['http://chatwoot.kynora.world', 'https://chatwoot.kynora.worl
 for (const token of ['', ' ', 'two tokens', 'token\nvalue', 'x'.repeat(513), 42, {}, null]) {
   test('malformed public identifier stays off: ' + JSON.stringify(token).slice(0,30), () => assert.equal(config({ ...base, PUBLIC_CHATWOOT_WEBSITE_TOKEN: token }).chat, null));
 }
-test('mail is separately enabled, single-target and not a sending API', () => {
-  assert.equal(config({ PUBLIC_CONTACT_EMAIL: 'support@example.test' }).email, null);
-  assert.equal(config({ PUBLIC_CONTACT_EMAIL_ENABLED: true, PUBLIC_CONTACT_EMAIL: 'support@example.test' }).email, null);
+test('mail defaults to verified support address, supports override/disable, and fails closed on malformed input', () => {
+  assert.equal(config({}).email, 'support@getyihu.com');
+  assert.equal(config({ PUBLIC_CONTACT_EMAIL: 'support@example.test' }).email, 'support@example.test');
   assert.equal(config({ PUBLIC_CONTACT_EMAIL_ENABLED: 'true', PUBLIC_CONTACT_EMAIL: 'support@example.test' }).email, 'support@example.test');
-  for (const email of ['x@example.test?bcc=elsewhere', 'x@example.test\r\nSubject:injected', 'Name <x@example.test>', 'mailto:x@example.test', 'x@example.test,y@example.test', 'x@example..test', 'x@-example.test', '.x@example.test', 'x..y@example.test', 'x.@example.test', 'x'.repeat(250)+'@example.test']) assert.equal(config({ PUBLIC_CONTACT_EMAIL_ENABLED: 'true', PUBLIC_CONTACT_EMAIL: email }).email, null);
+  assert.equal(config({ PUBLIC_CONTACT_EMAIL_ENABLED: 'false' }).email, null);
+  assert.equal(config({ PUBLIC_CONTACT_EMAIL_ENABLED: 'false', PUBLIC_CONTACT_EMAIL: 'support@example.test' }).email, null);
+  for (const email of ['x@example.test?bcc=elsewhere', 'x@example.test\r\nSubject:injected', 'Name <x@example.test>', 'mailto:x@example.test', 'x@example.test,y@example.test', 'x@example..test', 'x@-example.test', '.x@example.test', 'x..y@example.test', 'x.@example.test', 'x'.repeat(250)+'@example.test']) {
+    assert.equal(config({ PUBLIC_CONTACT_EMAIL_ENABLED: 'true', PUBLIC_CONTACT_EMAIL: email }).email, null);
+    assert.equal(config({ PUBLIC_CONTACT_EMAIL: email }).email, null);
+  }
   assert.equal(config({ ...base, PUBLIC_CONTACT_EMAIL_ENABLED: 'false', PUBLIC_CONTACT_EMAIL: 'support@example.test' }).chat.websiteToken, base.PUBLIC_CHATWOOT_WEBSITE_TOKEN);
 });
 
@@ -192,4 +197,12 @@ test('integration never adds user identity, draft extraction, sending APIs or an
   assert.ok(layout.includes('contact.chat && <ContactChat'));
   assert.ok(layout.includes('contact.email && <a class="contact-email" href={`mailto:${contact.email}`}'));
   assert.ok(!layout.includes('bcc=') && !layout.includes('subject='));
+});
+const built = existsSync(new URL('dist/en/index.html', root));
+test('default build renders visible mailto:support@getyihu.com on home and privacy pages', { skip: !built }, () => {
+  for (const page of ['dist/en/index.html', 'dist/en/privacy/index.html', 'dist/index.html', 'dist/privacy/index.html']) {
+    const html = read(page);
+    assert.ok(html.includes('href="mailto:support@getyihu.com"'), `${page} missing mailto link`);
+    assert.ok(html.includes('>support@getyihu.com</a>'), `${page} missing visible support email text`);
+  }
 });
