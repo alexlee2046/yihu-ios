@@ -1,17 +1,24 @@
 // Public build-time identifiers only; platform credentials never belong here.
+export const DEFAULT_CONTACT_EMAIL = 'support@getyihu.com';
 export interface ContactConfig {
   email: string | null;
   chat: { baseUrl: string; websiteToken: string } | null;
 }
-export function contactConfig(env: Record<string, unknown>): ContactConfig {
-  const email = typeof env.PUBLIC_CONTACT_EMAIL === 'string' ? env.PUBLIC_CONTACT_EMAIL.trim() : '';
-  const result: ContactConfig = { email: null, chat: null };
+function isValidContactEmail(email: string): boolean {
   // No query, header, display-name or multi-recipient syntax in a mailto target.
   const [local = '', domain = ''] = email.split('@');
-  const emailSyntax = email.length <= 254 && /^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)
+  return email.length <= 254 && /^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)
     && !local.startsWith('.') && !local.endsWith('.') && !local.includes('..')
     && domain.split('.').every(label => /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(label));
-  if (env.PUBLIC_CONTACT_EMAIL_ENABLED === 'true' && emailSyntax) result.email = email;
+}
+export function contactConfig(env: Record<string, unknown>): ContactConfig {
+  const result: ContactConfig = { email: null, chat: null };
+  const emailDisabled = env.PUBLIC_CONTACT_EMAIL_ENABLED === 'false';
+  const hasExplicitEmail = typeof env.PUBLIC_CONTACT_EMAIL === 'string' && env.PUBLIC_CONTACT_EMAIL.trim().length > 0;
+  if (!emailDisabled) {
+    const candidate = hasExplicitEmail ? (env.PUBLIC_CONTACT_EMAIL as string).trim() : DEFAULT_CONTACT_EMAIL;
+    if (isValidContactEmail(candidate)) result.email = candidate;
+  }
   if (env.PUBLIC_CHATWOOT_ENABLED !== 'true') return result;
   const token = env.PUBLIC_CHATWOOT_WEBSITE_TOKEN;
   if (typeof token !== 'string' || !token || token.length > 512 || /[\s\u0000-\u001f\u007f]/.test(token)) return result;
